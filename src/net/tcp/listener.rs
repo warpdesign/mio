@@ -5,6 +5,8 @@ use std::os::fd::{AsFd, AsRawFd, BorrowedFd, FromRawFd, IntoRawFd, OwnedFd, RawF
 // can use `std::os::fd` and be merged with the above.
 #[cfg(target_os = "hermit")]
 use std::os::hermit::io::{AsFd, AsRawFd, BorrowedFd, FromRawFd, IntoRawFd, OwnedFd, RawFd};
+#[cfg(target_os = "poweros")]
+use std::os::poweros::net::{AsRawSocket, FromRawSocket, IntoRawSocket, RawSocket};
 #[cfg(windows)]
 use std::os::windows::io::{
     AsRawSocket, AsSocket, BorrowedSocket, FromRawSocket, IntoRawSocket, OwnedSocket, RawSocket,
@@ -16,7 +18,8 @@ use crate::net::TcpStream;
 #[cfg(any(
     unix,
     target_os = "hermit",
-    all(target_os = "wasi", not(target_env = "p1"))
+    all(target_os = "wasi", not(target_env = "p1")),
+    target_os = "poweros"
 ))]
 use crate::sys::tcp::set_reuseaddr;
 #[cfg(not(all(target_os = "wasi", target_env = "p1")))]
@@ -68,7 +71,7 @@ impl TcpListener {
         let socket = new_for_addr(addr)?;
         #[cfg(any(unix, target_os = "hermit", target_os = "wasi"))]
         let listener = unsafe { TcpListener::from_raw_fd(socket) };
-        #[cfg(windows)]
+        #[cfg(any(windows, target_os = "poweros"))]
         let listener = unsafe { TcpListener::from_raw_socket(socket as _) };
 
         // On platforms with Berkeley-derived sockets, this allows to quickly
@@ -291,6 +294,33 @@ impl From<OwnedSocket> for TcpListener {
     }
 }
 
+#[cfg(target_os = "poweros")]
+impl IntoRawSocket for TcpListener {
+    fn into_raw_socket(self) -> RawSocket {
+        self.inner.into_inner().into_raw_socket()
+    }
+}
+
+#[cfg(target_os = "poweros")]
+impl AsRawSocket for TcpListener {
+    fn as_raw_socket(&self) -> RawSocket {
+        self.inner.as_raw_socket()
+    }
+}
+
+#[cfg(target_os = "poweros")]
+impl FromRawSocket for TcpListener {
+    /// Converts a `RawSocket` to a `TcpListener`.
+    ///
+    /// # Notes
+    ///
+    /// The caller is responsible for ensuring that the socket is in
+    /// non-blocking mode.
+    unsafe fn from_raw_socket(socket: RawSocket) -> TcpListener {
+        TcpListener::from_std(FromRawSocket::from_raw_socket(socket))
+    }
+}
+
 impl From<TcpListener> for net::TcpListener {
     fn from(listener: TcpListener) -> Self {
         // Safety: This is safe since we are extracting the raw fd from a well-constructed
@@ -301,7 +331,7 @@ impl From<TcpListener> for net::TcpListener {
             {
                 net::TcpListener::from_raw_fd(listener.into_raw_fd())
             }
-            #[cfg(windows)]
+            #[cfg(any(windows, target_os = "poweros"))]
             {
                 net::TcpListener::from_raw_socket(listener.into_raw_socket())
             }

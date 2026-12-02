@@ -7,6 +7,8 @@ use std::os::fd::{AsFd, AsRawFd, BorrowedFd, FromRawFd, IntoRawFd, OwnedFd, RawF
 // can use `std::os::fd` and be merged with the above.
 #[cfg(target_os = "hermit")]
 use std::os::hermit::io::{AsFd, AsRawFd, BorrowedFd, FromRawFd, IntoRawFd, OwnedFd, RawFd};
+#[cfg(target_os = "poweros")]
+use std::os::poweros::net::{AsRawSocket, FromRawSocket, IntoRawSocket, RawSocket};
 #[cfg(windows)]
 use std::os::windows::io::{
     AsRawSocket, AsSocket, BorrowedSocket, FromRawSocket, IntoRawSocket, OwnedSocket, RawSocket,
@@ -92,7 +94,7 @@ impl TcpStream {
         let socket = new_for_addr(addr)?;
         #[cfg(any(unix, target_os = "hermit", target_os = "wasi"))]
         let stream = unsafe { TcpStream::from_raw_fd(socket) };
-        #[cfg(windows)]
+        #[cfg(any(windows, target_os = "poweros"))]
         let stream = unsafe { TcpStream::from_raw_socket(socket as _) };
         connect(&stream.inner, addr)?;
         Ok(stream)
@@ -462,6 +464,33 @@ impl From<OwnedSocket> for TcpStream {
     }
 }
 
+#[cfg(target_os = "poweros")]
+impl IntoRawSocket for TcpStream {
+    fn into_raw_socket(self) -> RawSocket {
+        self.inner.into_inner().into_raw_socket()
+    }
+}
+
+#[cfg(target_os = "poweros")]
+impl AsRawSocket for TcpStream {
+    fn as_raw_socket(&self) -> RawSocket {
+        self.inner.as_raw_socket()
+    }
+}
+
+#[cfg(target_os = "poweros")]
+impl FromRawSocket for TcpStream {
+    /// Converts a `RawSocket` to a `TcpStream`.
+    ///
+    /// # Notes
+    ///
+    /// The caller is responsible for ensuring that the socket is in
+    /// non-blocking mode.
+    unsafe fn from_raw_socket(socket: RawSocket) -> TcpStream {
+        TcpStream::from_std(FromRawSocket::from_raw_socket(socket))
+    }
+}
+
 impl From<TcpStream> for net::TcpStream {
     fn from(stream: TcpStream) -> Self {
         // Safety: This is safe since we are extracting the raw fd from a well-constructed
@@ -472,7 +501,7 @@ impl From<TcpStream> for net::TcpStream {
             {
                 net::TcpStream::from_raw_fd(stream.into_raw_fd())
             }
-            #[cfg(windows)]
+            #[cfg(any(windows, target_os = "poweros"))]
             {
                 net::TcpStream::from_raw_socket(stream.into_raw_socket())
             }
