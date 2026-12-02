@@ -5,6 +5,8 @@ use std::os::fd::AsRawFd;
 // can use `std::os::fd` and be merged with the above.
 #[cfg(target_os = "hermit")]
 use std::os::hermit::io::AsRawFd;
+#[cfg(target_os = "poweros")]
+use std::os::poweros::net::AsRawSocket;
 #[cfg(windows)]
 use std::os::windows::io::AsRawSocket;
 #[cfg(debug_assertions)]
@@ -141,6 +143,42 @@ where
         #[cfg(debug_assertions)]
         self.selector_id.remove_association(registry)?;
         self.state.deregister(registry, self.inner.as_raw_fd())
+    }
+}
+
+#[cfg(target_os = "poweros")]
+impl<T> event::Source for IoSource<T>
+where
+    T: AsRawSocket,
+{
+    fn register(
+        &mut self,
+        registry: &Registry,
+        token: Token,
+        interests: Interest,
+    ) -> io::Result<()> {
+        #[cfg(debug_assertions)]
+        self.selector_id.associate(registry)?;
+        self.state
+            .register(registry, token, interests, self.inner.as_raw_socket())
+    }
+
+    fn reregister(
+        &mut self,
+        registry: &Registry,
+        token: Token,
+        interests: Interest,
+    ) -> io::Result<()> {
+        #[cfg(debug_assertions)]
+        self.selector_id.check_association(registry)?;
+        self.state
+            .reregister(registry, token, interests, self.inner.as_raw_socket())
+    }
+
+    fn deregister(&mut self, registry: &Registry) -> io::Result<()> {
+        #[cfg(debug_assertions)]
+        self.selector_id.remove_association(registry)?;
+        self.state.deregister(registry, self.inner.as_raw_socket())
     }
 }
 
